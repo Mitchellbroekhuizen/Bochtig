@@ -8,7 +8,10 @@
 <meta name="theme-color" content="#0e1412">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-180.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -18,10 +21,10 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,sans-serif;overflow:hidden}
 #app{display:grid;grid-template-columns:400px minmax(0,1fr);height:100%}
 #panel{order:-1;overflow-y:auto;background:var(--panel);border-right:1px solid var(--line);padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(28px + env(safe-area-inset-bottom,0px)) max(18px,env(safe-area-inset-left,0px))}
-#map{height:100%;background:#1a211e}
+#map{height:100%;min-height:260px;background:#1a211e}
 #map.drawing{cursor:crosshair}
 #map.drawing .leaflet-interactive{cursor:crosshair}
-@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:52% minmax(0,1fr)}#panel{order:0;border-right:0;border-top:1px solid var(--line);padding:14px 16px calc(28px + env(safe-area-inset-bottom,0px))}}
+@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr);grid-template-rows:52vh minmax(0,1fr);grid-template-rows:52dvh minmax(0,1fr)}#map{height:52vh;height:52dvh}#panel{order:0;border-right:0;border-top:1px solid var(--line);padding:14px 16px calc(28px + env(safe-area-inset-bottom,0px))}}
 h1,h2,.tin{font-family:Outfit,Inter,system-ui,sans-serif}
 h1{font-size:34px;line-height:1.05;margin:0;font-weight:700;letter-spacing:-.01em}
 h2{font-size:17px;margin:0 0 10px;font-weight:600}
@@ -110,7 +113,7 @@ input::placeholder,textarea::placeholder{color:#6f7d76}
 <div id="app"><div id="map" aria-label="Kaart"></div><aside id="panel"></aside></div>
 <div id="lb" hidden><div class="lbi"><img id="lbImg" alt=""><input id="lbCap" placeholder="Bijschrift, bijv. uitzicht bij Rochehaut" aria-label="Bijschrift"><div class="row"><button id="lbPin">Op kaart zetten</button><button id="lbDel" class="warn">Verwijderen</button><button id="lbClose" class="pri">Sluiten</button></div></div></div>
 <div id="toast" hidden></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 {
 /* ---------- opslag (IndexedDB, alles op dit apparaat) ---------- */
@@ -156,6 +159,8 @@ L.control.layers(base,null,{position:'topright'}).addTo(map);
 const Loc=L.Control.extend({onAdd(){const d=L.DomUtil.create('div','leaflet-bar loc');d.innerHTML='<a href="#" title="Mijn locatie" role="button" aria-label="Mijn locatie">&#9678;</a>';L.DomEvent.on(d,'click',e=>{L.DomEvent.stop(e);map.locate({setView:true,maxZoom:13})});return d}});
 new Loc({position:'topleft'}).addTo(map);
 map.on('locationerror',()=>toast('Locatie niet beschikbaar'));
+[100,500,1500].forEach(t=>setTimeout(()=>map.invalidateSize(),t));addEventListener('resize',()=>map.invalidateSize());
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 const allL=L.layerGroup().addTo(map),selL=L.layerGroup().addTo(map),phL=L.layerGroup().addTo(map);
 
 function drawMap(){
