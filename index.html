@@ -142,6 +142,8 @@ const brg=(a,b)=>{const y=Math.sin((b[1]-a[1])*R)*Math.cos(b[0]*R),x=Math.cos(a[
 /* bochtscore: graden stuurhoek per km, gemeten over stukjes van ~20 m */
 const twist=g=>{if(g.length<3)return 0;const p=[g[0]];let acc=0;for(let i=1;i<g.length;i++){acc+=hav(g[i-1],g[i]);if(acc>=20){p.push(g[i]);acc=0}}let s=0;for(let i=2;i<p.length;i++){let d=Math.abs(brg(p[i-1],p[i])-brg(p[i-2],p[i-1]));if(d>180)d=360-d;if(d<120)s+=d}const km=len(g)/1000;return km>.2?s/km:0};
 const dest=(p,b,m)=>{const d=m/6371000,t=b*R,a=p[0]*R,o=p[1]*R,la=Math.asin(Math.sin(a)*Math.cos(d)+Math.cos(a)*Math.sin(d)*Math.cos(t)),lo=o+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(a),Math.cos(d)-Math.sin(a)*Math.sin(la));return[la/R,lo/R]};
+const overlap=g=>{const seen=new Map();let d=0,acc=0,hit=0,tot=0;for(let i=1;i<g.length;i++){const st=hav(g[i-1],g[i]);d+=st;acc+=st;if(acc<40)continue;acc=0;tot++;const key=Math.round(g[i][0]*3000)+'_'+Math.round(g[i][1]*2000);const pd=seen.get(key);if(pd==null)seen.set(key,d);else if(d-pd>800)hit++}return tot?hit/tot:0};
+const score=c=>c.tw*(1-c.ov)**2;
 const twLabel=s=>s<60?'Rustig':s<140?'Lekker':s<260?'Bochtig':'Technisch';
 const sample=(a,n)=>{if(a.length<=n)return a.slice();const o=[];for(let i=0;i<n;i++)o.push(a[Math.round(i*(a.length-1)/(n-1))]);return o};
 const fmtDur=s=>{const m=Math.round(s/60);return m<60?m+' min':Math.floor(m/60)+'u '+String(m%60).padStart(2,'0')};
@@ -237,8 +239,9 @@ function parseGpx(text,file){const x=new DOMParser().parseFromString(text,'appli
  const nm=(x.querySelector('trk>name')||x.querySelector('rte>name')||x.querySelector('metadata>name'));
  return{name:(nm&&nm.textContent.trim())||file.replace(/\.gpx$/i,''),geometry:g}}
 const toGpx=r=>'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Bochtig" xmlns="http://www.topografix.com/GPX/1/1">\n<metadata><name>'+esc(r.name)+'</name></metadata>\n'+(r.waypoints.length?r.waypoints.map((p,i)=>'<wpt lat="'+p[0].toFixed(6)+'" lon="'+p[1].toFixed(6)+'"><name>'+(i+1)+'</name></wpt>').join('\n')+'\n':'')+'<trk><name>'+esc(r.name)+'</name><trkseg>\n'+r.geometry.map(p=>'<trkpt lat="'+p[0].toFixed(6)+'" lon="'+p[1].toFixed(6)+'"/>').join('\n')+'\n</trkseg></trk>\n</gpx>';
-const gmaps=r=>{let pts=r.waypoints.length>=2?r.waypoints:r.geometry;if(pts.length<2)return null;pts=sample(pts,10);const f=p=>p[0].toFixed(5)+','+p[1].toFixed(5);const w=pts.slice(1,-1);
- return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+f(pts[0])+'&destination='+f(pts[pts.length-1])+(w.length?'&waypoints='+encodeURIComponent(w.map(f).join('|')):'')};
+const gmaps=r=>{let pts=r.waypoints.length>=2?r.waypoints:r.geometry;if(pts.length<2)return null;pts=sample(pts,10);const f=p=>p[0].toFixed(5)+','+p[1].toFixed(5);const w=pts.slice(0,-1);
+ /* geen origin: Google Maps start vanaf je huidige locatie, dus je krijgt direct de Start-knop */
+ return 'https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination='+f(pts[pts.length-1])+'&waypoints='+encodeURIComponent(w.map(f).join('|'))};
 
 /* ---------- foto's ---------- */
 function exifGps(buf){try{const v=new DataView(buf);if(v.getUint16(0)!==0xFFD8)return null;let o=2;
@@ -305,7 +308,7 @@ function detailHTML(r){
  '<section><div class="sh"><h2>Foto\'s</h2><label class="btn sm">Foto toevoegen<input type="file" id="phIn" accept="image/*" multiple hidden></label></div><div class="grid">'+
  (ph.map(p=>'<button class="th" data-ph="'+p.id+'" aria-label="'+esc(p.caption||'Foto openen')+'"><img alt="" src="'+purl(p)+'">'+(p.lat!=null?'<i></i>':'')+'</button>').join('')||'<p class="hint">Nog geen foto\'s. Foto\'s met locatiegegevens komen vanzelf op de kaart; andere zet je er zelf op.</p>')+'</div></section>'+
  '<section><h2>Rittenlog</h2><form id="driveF" class="drive"><div class="row"><input type="date" id="dDate" value="'+today()+'" aria-label="Datum"><div class="stars" id="dStars" role="group" aria-label="Beoordeling">'+[1,2,3,4,5].map(n=>'<button type="button" data-s="'+n+'" aria-label="'+n+' van 5"'+(n<=dRating?' class="on"':'')+'>&#9733;</button>').join('')+'</div></div><input id="dNote" placeholder="Hoe was het? Weer, verkeer, wegdek" aria-label="Notitie bij de rit"><button class="pri" type="submit">Rit toevoegen</button></form><ul class="log">'+log+'</ul></section>'+
- '<section><h2>Meenemen</h2><div class="row"><a class="btn" id="gm" target="_blank" rel="noopener">Open in Google Maps</a><button id="gpxOut">GPX downloaden</button></div><p class="hint">Google Maps neemt maximaal 10 punten mee, dus kan hier en daar afwijken. De GPX is het exacte spoor, voor OsmAnd, Kurviger of je navigatie.</p></section>'+
+ '<section><h2>Meenemen</h2><div class="row"><a class="btn" id="gm" target="_blank" rel="noopener">Open in Google Maps</a><button id="gpxOut">GPX downloaden</button></div><p class="hint">Google Maps rijdt je vanaf je huidige locatie naar de route en neemt maximaal 10 punten mee, dus kan hier en daar afwijken. De GPX is het exacte spoor, voor OsmAnd, Kurviger of je navigatie.</p></section>'+
  '<div class="danger"><button id="del" class="warn">Route verwijderen</button></div>'}
 
 function updStats(){const r=cur(),el=$('stats');if(!r||!el)return;const t=stat(r);
@@ -317,26 +320,36 @@ function updBtns(){const r=cur();if(!r||!$('edit'))return;const n=r.waypoints.le
  $('undo').disabled=!editing||!n;$('loop').disabled=n<2;$('rev').disabled=r.geometry.length<2;$('gpxOut').disabled=r.geometry.length<2;
  $('hint').textContent=editing?'Tik op de kaart om een punt toe te voegen. Sleep een punt om het te verschuiven, tik erop om het weg te halen.':r.source==='gpx'?'Geïmporteerd spoor. Met "Bewerkbaar maken" wordt het omgezet naar punten die je kunt verslepen.':'Tip: zet punten op precies de wegen die je wílt rijden, de app vult de rest aan.'}
 
-const AREAS=[['ard','Ardennen',[50.183,5.575]],['eif','Eifel',[50.555,6.24]],['lim','Zuid-Limburg',[50.815,5.889]],['lux','Luxemburg',[49.935,6.208]],['vog','Vogezen',[48.05,7.0]],['sau','Sauerland',[51.2,8.3]]];
+const AREAS=[['mal','Malmedy / Hoge Venen',[50.426,6.028]],['ard','Ardennen',[50.183,5.575]],['sem','Bouillon / Semois',[49.795,5.067]],['nur','N\u00fcrburgring',[50.335,6.947]],['eif','Eifel',[50.555,6.24]],['lim','Zuid-Limburg',[50.815,5.889]],['lux','Luxemburg',[49.935,6.208]],['mul','M\u00fcllerthal',[49.79,6.32]],['sau','Sauerland',[51.2,8.3]],['vog','Vogezen',[48.05,7.0]],['zw','Zwarte Woud',[48.4,8.2]]];
 const HRS=[[1,'1 uur'],[1.5,'1,5 uur'],[2,'2 uur'],[3,'3 uur']];
 function discHTML(){
- const res=cands.map((c,i)=>'<li><div class="card'+(i===prev?' on':'')+'" data-prev="'+i+'" role="button" tabindex="0">'+thumb(c.geom)+'<div><b>Rondrit '+(i+1)+(i===0?' <span class="pill">bochtigste</span>':'')+'</b><div class="meta"><span>'+c.km.toFixed(0)+' km</span><span>'+fmtDur(c.dur)+'</span><span class="pill">'+twLabel(c.tw)+'</span></div><div class="row" style="margin:8px 0 0"><button class="sm pri" data-savec="'+i+'">Opslaan</button></div></div></div></li>').join('');
+ const res=cands.slice(0,12).map((c,i)=>'<li><div class="card'+(i===prev?' on':'')+'" data-prev="'+i+'" role="button" tabindex="0">'+thumb(c.geom)+'<div><b>Rondrit '+(i+1)+(i===0?' <span class="pill">bochtigste</span>':'')+'</b><div class="meta"><span>'+c.km.toFixed(0)+' km</span><span>'+fmtDur(c.dur)+'</span><span class="pill">'+twLabel(c.sc)+'</span>'+(c.ov>.15?'<span>deels heen en terug</span>':'')+'</div><div class="row" style="margin:8px 0 0"><button class="sm pri" data-savec="'+i+'">Opslaan</button></div></div></div></li>').join('');
  return '<div class="bar"><button class="ghost" id="back">&larr; Alle routes</button></div><h1 style="font-size:28px">Ontdek</h1><p class="sub">Kies een startpunt en hoe lang je wilt rijden. Bochtig zoekt rondritten zonder snelweg en zet de bochtigste bovenaan.</p>'+
  '<h2>Startpunt</h2><p class="hint" style="margin:0 0 8px">Tik op de kaart, of kies een gebied:</p><div class="chips">'+AREAS.map(a=>'<button class="chip'+(dArea===a[0]?' on':'')+'" data-area="'+a[0]+'">'+a[1]+'</button>').join('')+'<button class="chip" id="gps">Mijn locatie</button></div>'+
  '<h2 style="margin-top:16px">Rijtijd</h2><div class="chips">'+HRS.map(h=>'<button class="chip'+(dHours===h[0]?' on':'')+'" data-hrs="'+h[0]+'">'+h[1]+'</button>').join('')+'</div>'+
- '<button class="pri" id="go" style="width:100%;margin-top:16px"'+(running||!dStart?' disabled':'')+'>'+(running?'Bezig met zoeken…':'Zoek rondritten')+'</button><p class="hint" id="dProg">'+(dStart?'':'Kies eerst een startpunt.')+'</p><ul class="list">'+res+'</ul>'}
+ '<button class="pri" id="go" style="width:100%;margin-top:16px"'+(running||!dStart?' disabled':'')+'>'+(running?'Bezig met zoeken…':'Zoek rondritten')+'</button><p class="hint" id="dProg">'+(dStart?'':'Kies eerst een startpunt.')+'</p><ul class="list">'+res+'</ul>'+(cands.length&&!running?'<button id="more" style="width:100%;margin-top:10px">Meer rondritten zoeken</button>':'')}
 function preview(i){prev=i;const c=cands[i];if(c)map.fitBounds(L.latLngBounds(c.geom),{padding:[30,30]});renderPanel();drawMap()}
-async function runDiscover(){if(running||!dStart)return;running=true;cands=[];prev=-1;renderPanel();drawMap();
- const km=dHours*52,r=km*1000/(2*Math.PI*1.35),N=8,s0=dStart.slice(),base0=Math.random()*360;let done=0,fail=0;
- for(let i=0;i<N;i++){const th=base0+(360/N)*i+(Math.random()*16-8),sc=.85+Math.random()*.3,c=dest(s0,th,r*sc);
-  const wps=[s0,dest(c,th+100,r*sc),dest(c,th+15,r*sc),dest(c,th-80,r*sc),s0];
-  const pg=$('dProg');if(pg)pg.textContent='Rondrit '+(i+1)+' van '+N+' berekenen…';
-  try{const x=await snap(wps,true);const k=len(x.geom)/1000;if(k>km*.45&&k<km*2.2)cands.push({wps,geom:x.geom,dur:x.dur,km:k,tw:twist(x.geom)})}catch(e){fail++}
-  done++;cands.sort((a,b)=>b.tw-a.tw);if(view==='discover'&&!sel){renderPanel();drawMap();const p2=$('dProg');if(p2)p2.textContent='Rondrit '+done+' van '+N+' berekend…'}
-  await new Promise(z=>setTimeout(z,350))}
- running=false;cands=cands.slice(0,5);if(view==='discover'&&!sel){renderPanel();if(cands.length)preview(0);const p3=$('dProg');if(p3)p3.textContent=cands.length?'Tik op een rondrit om hem op de kaart te zien.':'Geen rondritten gevonden'+(fail?' (routeservice niet bereikbaar)':'')+'. Probeer een ander startpunt.'}}
+const mkCand=async(wps)=>{const x=await snap(wps,true);const k=len(x.geom)/1000;const c={wps,geom:x.geom,dur:x.dur,km:k,tw:twist(x.geom),ov:overlap(x.geom)};c.sc=score(c);return c};
+const pause=()=>new Promise(z=>setTimeout(z,300));
+function setProg(t){const p=$('dProg');if(p)p.textContent=t}
+function showC(){cands.sort((a,b)=>b.sc-a.sc);if(view==='discover'&&!sel){renderPanel();drawMap()}}
+async function runDiscover(more){if(running||!dStart)return;running=true;if(!more){cands=[];prev=-1}renderPanel();drawMap();
+ const km=dHours*52,r=km*1000/(2*Math.PI*1.35),s0=dStart.slice(),N=more?6:10,base0=Math.random()*360;let fail=0;
+ const ok=c=>c.km>km*.45&&c.km<km*2.2;
+ /* fase 1: rondritten in alle richtingen */
+ for(let i=0;i<N;i++){const th=base0+(360/N)*i+(Math.random()*20-10),sc=.8+Math.random()*.4,c=dest(s0,th,r*sc);
+  const wps=[s0,dest(c,th+125,r*sc),dest(c,th+55,r*sc),dest(c,th-15,r*sc),dest(c,th-85,r*sc),s0];
+  setProg('Zoeken: rondrit '+(i+1)+' van '+N+'…');
+  try{const x=await mkCand(wps);if(ok(x))cands.push(x)}catch(e){fail++}showC();await pause()}
+ /* fase 2: de beste 3 bochtiger maken door punten te verschuiven en alleen verbeteringen te houden */
+ cands.sort((a,b)=>b.sc-a.sc);const top=cands.slice(0,3);let step=0;
+ for(const c of top){for(let it=0;it<3;it++){step++;setProg('Bochtiger maken: stap '+step+' van '+top.length*3+'…');
+  const w=c.wps.map(p=>p.slice()),j=1+Math.floor(Math.random()*(w.length-2));w[j]=dest(w[j],Math.random()*360,r*(.1+Math.random()*.25));
+  try{const x=await mkCand(w);if(ok(x)&&x.sc>c.sc)Object.assign(c,x)}catch(e){}showC();await pause()}}
+ running=false;cands.sort((a,b)=>b.sc-a.sc);cands=cands.slice(0,12);
+ if(view==='discover'&&!sel){renderPanel();if(cands.length&&!more)preview(0);setProg(cands.length?'Tik op een rondrit om hem op de kaart te zien.':'Geen rondritten gevonden'+(fail?' (routeservice niet bereikbaar)':'')+'. Probeer een ander startpunt.')}}
 function saveCand(i){const c=cands[i];if(!c)return;const a=AREAS.find(x=>x[0]===dArea);
- const n=newRoute({name:(a?a[1]+' ':'')+'rondrit '+twLabel(c.tw).toLowerCase(),region:a?a[1]:'',waypoints:c.wps.map(p=>p.slice()),geometry:c.geom,dur:c.dur});
+ const n=newRoute({name:(a?a[1]+' ':'')+'rondrit '+twLabel(c.sc).toLowerCase(),region:a?a[1]:'',waypoints:c.wps.map(p=>p.slice()),geometry:c.geom,dur:c.dur});
  routes.push(n);DB.put('routes',n);view='list';toast('Opgeslagen bij je routes');openRoute(n.id)}
 function renderPanel(){const r=cur();
  if(r){panel.innerHTML=detailHTML(r);updStats();updBtns()}else if(view==='discover'){panel.innerHTML=discHTML()}else{panel.innerHTML=listHTML()}}
@@ -358,7 +371,8 @@ panel.addEventListener('click',async e=>{
   case 'back':if(view==='discover'&&!sel){view='list';cands=[];prev=-1;$('map').classList.remove('drawing');renderPanel();drawMap()}else closeRoute();break;
   case 'discBtn':view='discover';sel=null;if(!dStart){const c=map.getCenter();dStart=[c.lat,c.lng]}renderPanel();drawMap();panel.scrollTop=0;break;
   case 'gps':map.locate({setView:true,maxZoom:11});map.once('locationfound',ev=>{dStart=[ev.latlng.lat,ev.latlng.lng];dArea='';cands=[];prev=-1;renderPanel();drawMap()});break;
-  case 'go':runDiscover();break;
+  case 'go':runDiscover(false);break;
+  case 'more':runDiscover(true);break;
   case 'fav':r.fav=!r.fav;save(r);t.classList.toggle('on',r.fav);t.setAttribute('aria-pressed',r.fav);break;
   case 'edit':
    if(!editing&&r.source==='gpx'){r.waypoints=sample(r.geometry,12);r.source='drawn';save(r)}
