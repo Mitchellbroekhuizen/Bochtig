@@ -170,7 +170,7 @@ const Loc=L.Control.extend({onAdd(){const d=L.DomUtil.create('div','leaflet-bar 
 new Loc({position:'topleft'}).addTo(map);
 map.on('locationerror',()=>toast('Locatie niet beschikbaar'));
 [100,500,1500].forEach(t=>setTimeout(()=>map.invalidateSize(),t));addEventListener('resize',()=>map.invalidateSize());
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 const allL=L.layerGroup().addTo(map),selL=L.layerGroup().addTo(map),phL=L.layerGroup().addTo(map);
 
 function drawMap(){
